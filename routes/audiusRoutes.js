@@ -1,5 +1,5 @@
 const express = require('express');
-const crypto = require('crypto');
+const admin = require('firebase-admin');
 
 const router = express.Router();
 
@@ -12,22 +12,48 @@ const TTL = {
   search: 5 * 60 * 1000,
   stream: 5 * 60 * 1000,
 };
+const RATE_LIMIT = 60; // requests per minute, per user
+const RATE_WINDOW_MS = 60 * 1000;
 
 if (!process.env.AUDIUS_BEARER_TOKEN) {
   console.warn('[audius] AUDIUS_BEARER_TOKEN is not set');
 }
 
-// ---------- Auth (same x-app-secret pattern as the other routes) ----------
-function requireAppSecret(req, res, next) {
-  const expected = process.env.APP_SECRET || '';
-  const got = req.get('x-app-secret') || '';
-  const a = Buffer.from(got);
-  const b = Buffer.from(expected);
-  if (!expected || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: 'Unauthorized' });
+// ---------- Auth: signed-in Firebase user ----------
+async function requireFirebaseUser(req, res, next) {
+  const header = req.get('authorization') || '';
+  const match = header.match(/^Bearer (.+)$/i);
+  if (!match) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    req.user = await admin.auth().verifyIdToken(match[1]);
+    next();
+  } catch (err) {
+    res.status(401).json({ error: 'Unauthorized' });
   }
+}
+
+// ---------- Per-user rate limit ----------
+const hits = new Map();
+
+function rateLimit(req, res, next) {
+  const key = req.user.uid;
+  const now = Date.now();
+  const entry = hits.get(key);
+  if (!entry || entry.reset <= now) {
+    hits.set(key, { count: 1, reset: now + RATE_WINDOW_MS });
+    return next();
+  }
+  if (entry.count >= RATE_LIMIT) {
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+  entry.count++;
   next();
 }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
+}, RATE_WINDOW_MS).unref();
 
 // ---------- Cache (serves stale data if Audius is down) ----------
 const cache = new Map();
@@ -114,7 +140,8 @@ function fail(res, err) {
 }
 
 // ---------- Routes ----------
-router.use(requireAppSecret);
+router.use(requireFirebaseUser);
+router.use(rateLimit);
 
 // GET /api/audius/trending?time=week&genre=&limit=20
 router.get('/trending', async (req, res) => {

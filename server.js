@@ -45,6 +45,7 @@ const r2AudioRoutes = require('./routes/r2AudioRoutes');
 const submissionDeleteRoutes = require('./routes/submissionDeleteRoutes');
 const approvalCleanupRoutes = require('./routes/approvalCleanupRoutes');
 const audiusRoutes = require('./routes/audiusRoutes');
+const musicRoutes = require('./routes/musicRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const emailProvider = require('./services/emailProvider');
 const logger = require('./utils/logger');
@@ -98,8 +99,8 @@ app.use('/api/avvo-send', avvoSendRoutes);
 app.use('/api/audio', r2AudioRoutes);
 app.use('/api/submission-delete', submissionDeleteRoutes);
 app.use('/api/approval-cleanup', approvalCleanupRoutes);
-app.use('/api/audius', audiusRoutes);
-app.use('/r2', r2Routes);
+app.use('/api/audius', audiusRoutes);app.use('/api/audius', audiusRoutes);
+app.use('/api/music', musicRoutes);app.use('/r2', r2Routes);
 
 /* ---------------------------------------------------------------------
  * TEST ROUTES — locked behind TEST_ROUTES_KEY
